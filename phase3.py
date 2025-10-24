@@ -1,112 +1,179 @@
 from pyspark.sql import SparkSession
-from pyspark.ml.regression import LinearRegression, GBTRegressor, RandomForestRegressor
+from pyspark.ml.regression import LinearRegression, GBTRegressor, RandomForestRegressor, DecisionTreeRegressor
 from pyspark.ml.evaluation import RegressionEvaluator
 from pyspark.ml.tuning import CrossValidator, ParamGridBuilder
 from pyspark.ml.util import MLWritable
+from pyspark.sql import functions as F
 
 spark = SparkSession.builder.appName("Phase3").getOrCreate()
 
-GCS_PHASE2_OUTPUT_PATH = "gs://dsa-5208-weather/processed/phase2_output.parquet"
+GCS_PHASE2_INPUT_PATH = "gs://dsa-5208-weather/processed/phase2_output.parquet"
 GCS_PHASE3_OUTPUT_PATH = "gs://dsa-5208-weather/processed/phase3_output/models/"
 
-print(f"Reading model-ready data from: {GCS_PHASE2_OUTPUT_PATH}")
-df = spark.read.parquet(GCS_PHASE2_OUTPUT_PATH)
+print(f"Reading model-ready data from: {GCS_PHASE2_INPUT_PATH}")
+df = spark.read.parquet(GCS_PHASE2_INPUT_PATH)
 df.cache() 
 print(f"Total rows for training/testing: {df.count():,}")
 
-# Splitting the data into 80% training and 20% testing sets
-# Skipping cross validation for now as it could be very time & resource consuming
-(trainingData, testData) = df.randomSplit([0.8, 0.2], seed=42)
+(trainingData, testData) = df.randomSplit([0.7, 0.3], seed=42)
 
 print(f"Training set size: {trainingData.count():,}")
 print(f"Test set size: {testData.count():,}")
 
-# Trying out 3 models - Linear Regression, XG Boost, Random Forests - all with 5 fold CV
-# Model 1: Linear Regression
-crossval = CrossValidator(
-    estimator=LinearRegression(featuresCol="features", labelCol="label"),
-    estimatorParamMaps=ParamGridBuilder().build(),
-    evaluator=RegressionEvaluator(labelCol="label", predictionCol="prediction", metricName="rmse"),
-    numFolds=5
-)
-print("Linear regression training in progress")
-lr_model = crossval.fit(trainingData).bestModel
-print("Linear Regression training complete")
+def save_model(model: MLWritable, name: str):
+    """
+    Saves the trained model unconditionally to GCS
+    """
+    try:
+        save_path = f"{GCS_PHASE3_OUTPUT_PATH}{name.lower()}_latest" 
+        model.write().overwrite().save(save_path)
+        print(f"{name} model saved successfully to the path: {save_path}")
+    except Exception as e:
+        print(f" Error saving {name} model: {e}")
 
-# Model 2: Gradient Boosted Trees
-gbt = GBTRegressor(featuresCol="features", labelCol="label", seed=42)
-paramGrid = (
-    ParamGridBuilder()
-    .addGrid(gbt.maxIter, [50, 100])
-    .addGrid(gbt.maxDepth, [5, 10])
-    .build()
-)
-crossval = CrossValidator(
-    estimator=gbt,
-    estimatorParamMaps=paramGrid,
-    evaluator=RegressionEvaluator(labelCol="label", predictionCol="prediction", metricName="rmse"),
-    numFolds=5
-)
-print("GBT training in progress")
-gbt_model = crossval.fit(trainingData).bestModel
-print("GBT training complete")
-
-# Model 3: Random Forest Regressor
-rf = RandomForestRegressor(featuresCol="features", labelCol="label", seed=42)
-paramGrid = (
-    ParamGridBuilder()
-    .addGrid(rf.numTrees, [50, 100])
-    .addGrid(rf.maxDepth, [5, 10])
-    .build()
-)
-crossval = CrossValidator(
-    estimator=rf,
-    estimatorParamMaps=paramGrid,
-    evaluator=RegressionEvaluator(labelCol="label", predictionCol="prediction", metricName="rmse"),
-    numFolds=5
-)
-print("Starting Random Forest training with hyperparameter tuning")
-rf_model = crossval.fit(trainingData).bestModel
-print("Random Forest training complete")
-
-# tracking both r2 and rmse for different models
 evaluator_r2 = RegressionEvaluator(labelCol="label", predictionCol="prediction", metricName="r2")
 evaluator_rmse = RegressionEvaluator(labelCol="label", predictionCol="prediction", metricName="rmse")
-
 results = {}
 
-# Helper function to evaluate and save results
-def evaluate_and_save(model: MLWritable, name: str):
-    """Evaluates model and saves it if R2 meets the threshold."""
+def evaluate_model(model: MLWritable, name: str):
+    """
+    Evaluates the model and prints metrics.
+    """
+    global results
     predictions = model.transform(testData)
     r2 = evaluator_r2.evaluate(predictions)
     rmse = evaluator_rmse.evaluate(predictions)
     
     results[name] = {"R2": r2, "RMSE": rmse}
-    print(f"\n--- {name} Results ---")
-    print(f"R-squared (R2): {r2:.4f}")
-    print(f"Root Mean Squared Error (RMSE): {rmse:.4f}")
-
-    MIN_R2 = 0.5
-    if r2 >= MIN_R2:
-        try:
-            # Save the model to GCS
-            save_path = f"{GCS_PHASE3_OUTPUT_PATH}{name.lower().replace(' ', '_')}_final"
-            model.write().overwrite().save(save_path)
-            print(f"Model saved successfully to {save_path}")
-        except Exception as e:
-            print(f" Error saving {name} model: {e}")
-    else:
-        print(f"Model of {name}'s R2 ({r2:.4f}) did not meet threshold of {MIN_R2}. Skipping save.")
-
-# Run evaluation and save for all models
-evaluate_and_save(gbt_model, "GBT_Regressor")
-evaluate_and_save(rf_model, "Random_Forest")
-evaluate_and_save(lr_model, "Linear_Regression")
+    print(f"Results of the model: {name}")
+    print(f"R-squared: {r2:.4f} | RMSE: {rmse:.2f}")
 
 
-# printing summary of all results
+# Model 1: Linear Regression (Baseline)
+print("Started linear regression model training...")
+lr_crossval = CrossValidator(
+    estimator=LinearRegression(featuresCol="features", labelCol="label"),
+    estimatorParamMaps=ParamGridBuilder().build(), 
+    evaluator=RegressionEvaluator(labelCol="label", predictionCol="prediction", metricName="rmse"),
+    numFolds=5
+)
+lr_model = lr_crossval.fit(trainingData).bestModel
+print("Linear regression training complete")
+
+save_model(lr_model, "linear_regression") 
+evaluate_model(lr_model, "linear_regression") 
+
+
+# Model 2: Decision tree w/o hyperparameter tuning
+print("Started decision tree model training...")
+dt = DecisionTreeRegressor(featuresCol="features", labelCol="label", seed=42)
+paramGrid_dt = (
+    ParamGridBuilder()
+    .addGrid(dt.maxDepth, [10]) 
+    .build()
+)
+dt_crossval = CrossValidator(
+    estimator=dt,
+    estimatorParamMaps=paramGrid_dt,
+    evaluator=RegressionEvaluator(labelCol="label", predictionCol="prediction", metricName="rmse"),
+    numFolds=5
+)
+dt_model = dt_crossval.fit(trainingData).bestModel
+print("Decision tree training complete")
+
+save_model(dt_model, "decision_tree")
+evaluate_model(dt_model, "decision_tree")
+
+
+# Model 3: GBT w/o hyperparameter tuning
+print("Started GBT model training...")
+gbt = GBTRegressor(featuresCol="features", labelCol="label", seed=42)
+paramGrid_gbt = (
+    ParamGridBuilder()
+    .addGrid(gbt.maxIter, [10])
+    .addGrid(gbt.maxDepth, [5])
+    .build()
+)
+gbt_crossval = CrossValidator(
+    estimator=gbt,
+    estimatorParamMaps=paramGrid_gbt,
+    evaluator=RegressionEvaluator(labelCol="label", predictionCol="prediction", metricName="rmse"),
+    numFolds=5
+)
+gbt_model = gbt_crossval.fit(trainingData).bestModel
+print("GBT training complete")
+
+save_model(gbt_model, "GBT")
+evaluate_model(gbt_model, "GBT")
+
+
+# Model 4: Random Forest w/o hyperparameter tuning
+print("Started Random Forest model training...")
+rf = RandomForestRegressor(featuresCol="features", labelCol="label", seed=42)
+paramGrid_rf = (
+    ParamGridBuilder()
+    .addGrid(rf.numTrees, [10])
+    .addGrid(rf.maxDepth, [5])
+    .build()
+)
+rf_crossval = CrossValidator(
+    estimator=rf,
+    estimatorParamMaps=paramGrid_rf,
+    evaluator=RegressionEvaluator(labelCol="label", predictionCol="prediction", metricName="rmse"),
+    numFolds=5
+)
+rf_model = rf_crossval.fit(trainingData).bestModel
+print("Random Forest training complete")
+
+save_model(rf_model, "RF")
+evaluate_model(rf_model, "RF")
+
+
+# Model 5: GBT with hyperparameter tuning
+print("Started GBT model training (with hyperparameter tuning)...")
+gbt_max = GBTRegressor(featuresCol="features", labelCol="label", seed=42)
+paramGrid_gbt_max = (
+    ParamGridBuilder()
+    .addGrid(gbt_max.maxIter, [15, 30]) # choosing moderate values for a reasonable runtime
+    .addGrid(gbt_max.maxDepth, [8,10]) # reasonable for 17 features (only five OHE cols as one is reference)
+    .build()
+)
+gbt_crossval_max = CrossValidator(
+    estimator=gbt_max,
+    estimatorParamMaps=paramGrid_gbt_max,
+    evaluator=RegressionEvaluator(labelCol="label", predictionCol="prediction", metricName="rmse"),
+    numFolds=5
+)
+gbt_model_max = gbt_crossval_max.fit(trainingData).bestModel
+print("GBT (with hyperparameter tuning) training complete")
+
+save_model(gbt_model_max, "GBT with hyperparameter tuning")
+evaluate_model(gbt_model_max, "GBT with hyperparameter tuning")
+
+
+# Model 6: Random Forest with hyperparameter tuning
+print("Started Random Forest model training (with hyperparameter tuning)...")
+rf_max = RandomForestRegressor(featuresCol="features", labelCol="label", seed=42)
+paramGrid_rf_max = (
+    ParamGridBuilder()
+    .addGrid(rf_max.numTrees, [15, 30]) # choosing moderate values for a reasonable runtime
+    .addGrid(rf_max.maxDepth, [8, 10]) # reasonable for 17 features (only five OHE cols as one is reference)
+    .build()
+)
+rf_crossval_max = CrossValidator(
+    estimator=rf_max,
+    estimatorParamMaps=paramGrid_rf_max,
+    evaluator=RegressionEvaluator(labelCol="label", predictionCol="prediction", metricName="rmse"),
+    numFolds=5
+)
+rf_model_max = rf_crossval_max.fit(trainingData).bestModel
+print("Random Forest (with hyperparameter tuning) training complete")
+
+save_model(rf_model_max, "RF with hyperparameter tuning")
+evaluate_model(rf_model_max, "RF with hyperparameter tuning")
+
+print("\n Summary of all models:")
 for name, metrics in results.items():
-    print(f"{name}: R2={metrics['R2']:.4f}, RMSE={metrics['RMSE']:.4f}")
+    print(f"{name}: R2={metrics['R2']:.4f}, RMSE={metrics['RMSE']:.2f}")
 
 spark.stop()
