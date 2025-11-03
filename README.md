@@ -32,15 +32,15 @@ models/
 |__ rf with hyperparameter tuning_latest        # RF model trained using hyperparameter tuning
 src/
 |__ jupyter_notebook/
-    |__ temperature_prediction_clean.ipynb      # Jupyter notebook to execute preliminary processing
+    temperature_prediction_clean.ipynb          # Jupyter notebook to execute preliminary processing
 |__ phase_scripts
-    |__ phase1.py                               # Python script to run further preprocessing, imputation and feature engineering
-    |__ phase2.py                               # Python script to run scaling, one-hot encoding, vector assembly
-    |__ phase3.py                               # Python script to train, save and evaluate models
-    |__ get_hyperparams.py                      # Python script to get models from Phase 3 and retrieve the chosen hyperparams
+    phase1.py                                   # Python script to run further preprocessing, imputation and feature engineering
+    phase2.py                                   # Python script to run scaling, one-hot encoding, vector assembly
+    phase3.py                                   # Python script to train, save and evaluate models
+    get_hyperparams.py                          # Python script to get models from Phase 3 and retrieve the chosen hyperparams
 |__ plotting
-    |__ plotting.py                             # Python script to plot RMSE/R2 along with feature importance
-    |__ prediction_plots.py                     # Python script to plot the predicted vs actual values using a sample of test 
+    plotting.py                                 # Python script to plot RMSE/R2 along with feature importance
+    prediction_plots.py                         # Python script to plot the predicted vs actual values using a sample of test 
                                                 # data from Phase 2 and the models saved in Phase 3
 README.md
 Report.pdf
