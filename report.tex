@@ -1,0 +1,322 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[english]{babel}
+
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{amsmath}
+\usepackage{hyperref}
+\hypersetup{hidelinks}
+\usepackage{tablefootnote}
+\usepackage{caption}
+\captionsetup{font=small, labelfont=bf}
+\usepackage{subcaption}
+
+
+\title{DSA5208 Project 2: Machine Learning on Weather Data}
+
+\author{Shreya Sriram (A0327236E) }
+\date{\today}
+
+\begin{document}
+\setlength{\parskip}{0.5em}
+\setlength{\parindent}{0pt}
+		
+    \maketitle
+    
+\section{Objective}
+The objective of this project is to predict the hourly air temperature (TMP) based on other meteorological variables from the NOAA global hourly dataset using machine learning models.
+
+\section{Dataset}
+The \href{https://www.ncei.noaa.gov/data/global-hourly/archive/csv/}{NOAA global hourly dataset} contains hourly surface weather observations collected from stations around the world. \\ \\
+The key attributes in the dataset are as follows:\\
+
+    \begin{tabular}{ll}
+        \toprule
+        \textbf{Attribute} & \textbf{Description} \\
+        \midrule
+        STATION & Identifier representing all surface reporting stations, including \\ & ships, buoys, etc. \\
+        DATE & Date in the format YYYYMMDDTHH:mm:SS. \\
+        SOURCE & Flag that represents the source or combination of sources used \\ & in creating the observation \\
+        LATITUDE & The latitude coordinate \\
+        LONGITUDE & The longitude coordinate \\
+        ELEVATION & The elevation relative to mean sea level \\
+        NAME & The location of the reporting station \\
+        REPORT\_TYPE & The code that denotes the type of geophysical surface observation \\
+        QUALITY\_CONTROL & The name of the quality control process applied to a weather \\ & observation \\
+        WND & Comma-delimited string comprising wind direction angle, \\ & wind direction angle quality, wind type code, wind speed rate \\ & and wind speed rate quality\\
+        CIG & Comma-delimited string comprising  ceiling height, ceiling height \\ & quality, ceiling determination and CAVOC code \\
+        TMP & Comma-delimited string comprising Air Temperature and \\ & Air Temperature Quality \\
+        DEW & Comma-delimited string comprising Dew Point Temperature and \\ & Dew Point  Temperature Quality \\
+        SLP & Comma-delimited string comprising Sea Level Pressure and \\ & Sea Level Pressure Quality \\
+        \bottomrule   
+    \end{tabular} \\ 
+
+\section{Computing environment}
+The dataset comprises approximately 130 million records, making it infeasible to build and train ML models locally. Initial exploratory data analysis was performed using Apache Spark on a Jupyter notebook hosted in Google Cloud (Vertex AI Workbench) to understand the structure of the dataset and to perform preprocessing steps required to build effective models using the data. 
+\\After this exercise, Python scripts were created for the post-preprocessing phases of the ML model - Phase 1 : imputation and feature engineering, Phase 2 : encoding, scaling and vector assembly, and Phase 3 : modeling. 
+\\Each of the three phases were executed on Google Cloud using Apache Spark on a Dataproc cluster comprising 1 master node, 2 worker nodes and 2 preemptible secondary nodes with each of the nodes being of type n4-standard-4  (4 vCPUs, 16 GB Memory). Two preemptible nodes were included to reduce cost, accepting potential task retries due to node preemption.
+\\Intermediate outputs from preprocessing, Phases 1 and 2 were written to Google Cloud Storage (GCS) in Parquet format, while trained models from Phase 3 were saved to GCS using Spark’s native \texttt{MLWritable} interface. This allows models to be reloaded directly in Spark for evaluation or further tuning.
+
+\section{Data Preprocessing, Imputation, Feature Engineering and Scaling}
+
+\subsection{Phase 1: Data preprocessing}
+
+Firstly, data was fetched in a Spark dataframe, columns with more than 50\% data missing were identified and dropped to avoid relying on heavy imputation for prediction. Post this exercise, 16 attributes remained, which have been cited in the Dataset section of the document.
+
+Next, the columns STATION, NAME, REPORT\_TYPE, QUALITY\_CONTROL were dropped — the former two are better represented by latitude/longitude, the report type is not associated with the quality of the readings and does not have a bearing on the temperature and quality control refers to processes applied for quality inspections which are also irrelevant.
+
+Next, composite attributes consisting of subcomponents as noted in the Dataset section - each of the columns WND, CIG, VIS, TMP, DEW, SLP was mapped into subcomponents as described below.
+
+\begin{verbatim}
+subcolumn_mappings = { 
+    "WND": [
+        "WND_Direction_Angle", "WND_Direction_Angle_Quality", 
+        "WND_Type_Code", "WND_Speed_Rate", "WND_Speed_Rate_Quality"
+    ],
+    "CIG": [
+        "CIG_Ceiling_Height", "CIG_Ceiling_Height_Quality", 
+        "CIG_Ceiling_Determination", "CIG_CAVOK_code"
+    ],
+    "VIS": [
+        "VIS_Distance_Dimension", "VIS_Distance_Dimension_Quality", 
+        "VIS_Variability_Code", "VIS_Variability_Code_Quality"
+    ],
+    "TMP": [
+        "TMP_Air_Temperature", "TMP_Air_Temperature_Quality"
+    ],
+    "DEW": [
+        "DEW_Dew_Point_Temperature","DEW_Dew_Point_Temperature_Quality"
+    ],
+    "SLP": [
+        "SLP_Sea_Level_Pressure", "SLP_Sea_Level_Pressure_Quality"
+    ]
+}
+\end{verbatim}
+
+As indicated in the Federal Climate Complex Data documentation for Integrated Surface Data (hereby referenced as ISD documentation), rows where any of the quality columns \\(WND\_Direction\_Angle\_Quality, WND\_Speed\_Rate\_Quality, CIG\_Ceiling\_Height\_Quality, \\ VIS\_Distance\_Dimension\_Quality, VIS\_Variability\_Code\_Quality, TMP\_Air\_Temperature\_Quality, \\ DEW\_Dew\_Point\_Temperature\_Quality, SLP\_Sea\_Level\_Pressure\_Quality) have values of 2, 3, 6 or 7, with 
+2 being Suspect, 3 being Erroneous, 6 being Suspect (and data originating from an NCEI data source), and 7 being Erroneous (data originating from an NCEI data source) were checked. Since only 0.49\% (635165 rows) met this criteria, these rows were dropped. All the quality attributes were also dropped as their purpose has been served.
+
+Following the ISD documentation, WND\_Type\_Code was updated to C when WND\_Type\_Code = 9 and WND\_Speed\_Rate = 0000. As stated in the documentation, when WND\_Type\_Code = V and WND\_Direction\_Angle = 999 there is variability in WND\_Direction\_Angle, so WND\_Direction\_Angle was set to 361 instead so as to maintain a difference with the missing value equivalent, 999. \\
+
+The distribution of missing values across the key attributes is as follows:
+
+\begin{table}[h!]
+\centering
+\begin{tabular}{lcc}
+\toprule
+\textbf{Attribute Name} & \textbf{Missing Value Code}$^{\ast}$ & \textbf{Missing Value \%} \\
+\midrule
+LATITUDE & +99999 & 0.00 \\
+LONGITUDE & +999999 & 0.00 \\
+ELEVATION & +9999 & 0.00 \\
+WND\_Direction\_Angle & 999 & 25.89 \\
+WND\_Type\_Code & 9 & 16.98 \\
+WND\_Speed\_Rate & 9999 & 14.62 \\
+CIG\_Ceiling\_Height & 99999 & 52.73 \\
+CIG\_Ceiling\_Determination & 9 & 82.84 \\
+VIS\_Distance\_Dimension & 999999 & 34.66 \\
+VIS\_Variability\_Code & 9 & 75.70 \\
+TMP\_Air\_Temperature & +9999 & 3.19 \\
+DEW\_Dew\_Point\_Temperature & +9999 & 18.07 \\
+SLP\_Sea\_Level\_Pressure & 99999 & 60.14 \\
+\bottomrule
+\end{tabular}
+\caption{Missing value summary by attribute}
+\label{tab:missing_values}
+\vspace{2mm}
+\small{$^{\ast}$ Missing Value Code as stated in ISD documentation.} \newline
+\end{table} 
+Rows where TMP\_Air\_Temperature was missing were dropped as since they only form 3.19\% of the total rows and retaining such rows would impact model training. The extremely sparse columns CIG\_Ceiling\_Height, CIG\_Ceiling\_Determination, VIS\_Variability\_Code , SLP\_Sea\_Level\_Pressure were also dropped since they are extremely sparse ($\geq{50\%}$ of the data is missing) as indicated in Table \ref{tab:missing_values}. \\
+
+\subsection{Phase 2: Imputation, Feature Engineering, Scaling \& Vector Assembly}
+
+Missing values in the remaining numeric attributes WND\_Direction\_Angle, WND\_Speed\_Rate, 
+\\ DEW\_Dew\_Point\_Temperature, VIS\_Distance\_Dimension were imputed using median values.  The categorical attribute WND\_Type\_Code was imputed using the mode value.\\ The DATE component was broken down into Year, Month, DayOfMonth, DayOfWeek and HourOfDay to capture seasonal effects.\\ One-Hot Encoding was performed on the categorical column WND\_Type\_Code. The numerical columns WND\_Direction\_Angle, WND\_Speed\_Rate, DEW\_Dew\_Point\_Temperature, VIS\_Distance\_Dimension and ELEVATION were normalized using Spark's StandardScaler using mean and stddev. \\
+The transformed dataframe was assembled using Spark's VectorAssembler and written to Google Cloud Storage (GCS) in Parquet format, as columnar storage of Parquet data enables quicker processing.
+
+\section{Models}
+As part of Phase 3, data was split into training (70\%) and testing(30\%) sets. Four types of models were trained:
+\begin{itemize}
+    \item Linear regression: Chosen as a baseline
+    \item Decision Tree: Chosen to capture any non-linear relationships among the meteorological attributes. 
+    \item GBT: Chosen to model complex relationships among the features because owing to the boosting approach, it is capable of producing higher accuracy.
+    \item Random Forests: Chosen to model complex relationships among the features because owing to the bagging approach, it's faster and more robust to overfitting.
+\end{itemize}
+
+Each of the above models was trained using 5-fold cross-validation (Spark's CrossValidator interface). 
+In one of the initial Dataproc job runs, the processing of GBT (with iterations as high as 300 and depth as high as 50) took over 10 hours for 45 permutations of hyperparameters, two versions of the ensemble methods were run - one with hyperparameter tuning (using Spark's ParamGridBuilder) and one without to ensure results for at least the non-tuned version were generated in reasonable computing time.
+
+Trained models were saved to GCS using Spark’s MLWritable interface and re-read using MLReadable interface for plotting.
+
+\section{Results}
+
+For the models with hyperparameter tuning, the hyperparameters chosen are documented below:
+
+\begin{table}[h!]
+\centering
+\begin{tabular}{lcc}
+\toprule
+\textbf{Model Name} & \textbf{Input hyperparameter list} & \textbf{Chosen hyperparameters} \\
+\midrule
+GBT with HPT & \{maxIter: [15, 30], maxDepth: [8, 10]\} & \{maxIter: [30], maxDepth: [10]\} \\
+RandomForest with HPT & \{numTrees: [15, 30], maxDepth: [8, 10]\} & \{numTrees: [30], maxDepth: [10]\} \\
+\bottomrule
+\end{tabular}
+\caption{Summary of hyperparameters chosen for models with hyperparameter tuning (HPT)}
+\label{tab:hyperparameter_tuning}
+\newline
+\end{table} 
+
+\subsection{Best model}
+The test $R^{2}$ and test RMSE for each of the models are as below :
+
+\begin{table}[h!]
+\centering
+\begin{tabular}{lccc}
+\toprule
+\textbf{Model Name}$^{\ast}$ & \textbf{Hyperparameters} & \textbf{$R^{2}$} & \textbf{RMSE} \\
+\midrule
+Linear Regression & N/A & 0.6330 & 73.23 \\
+Decision Tree & \{maxDepth: [10]\} & 0.8403 & 48.31 \\
+GBT & \{maxIter: [10], maxDepth: [5]\} & 0.7998 & 54.09 \\
+Random Forest & \{numTrees: [10], maxDepth: [5]\} & 0.7020 & 65.98 \\
+\textbf{GBT with HPT} & \textbf{\{maxIter: [30], maxDepth: [10]\}} & \textbf{0.9125} & \textbf{35.76} \\
+Random Forest with HPT & \{numTrees: [30], maxDepth: [10]\} & 0.8439 & 47.76 \\
+\bottomrule
+\end{tabular}
+\caption{Model performance summary showing hyperparameters, test $R^2$, and test RMSE}
+\label{tab:model_performance}
+\vspace{2mm}
+\small{$^{\ast}$ Counting the GBT and Random Forest models run with and without hyperparameter tuning (HPT) separately due to differing hyperparameters.}
+\end{table}
+
+As highlighted in the table above, the best model is the GBT with hyperparameter tuning with the highest $R^{2}$ of 0.9125 and lowest RMSE of 35.76.\\ 
+\textbf{Note:} The temperatures in the NOAA dataset are scaled by a factor of 10 and were not scaled down prior to model training; hence, the RMSE is also scaled by a factor of 10 compared to conventional temperatures but is the same scale as the original temperature values in the dataset.
+
+\subsection{Evaluation metrics}
+Metrics representing the performance of the different models against the test dataset have been documented below. 
+While the models were built on the full dataset, plotting using the whole testing dataset (~37.5 million records) is not feasible. Hence, to construct these metrics, the data from Phase 2 was loaded again and the best models were trained on a randomly chosen sample of 0.01\% of the test dataset (~3750 rows of data) to create these plots. The scripts used to generate these plots were run against the same cluster configuration as those of the phases referenced above.
+
+  \begin{itemize}
+  \item Predicted vs actual temperature
+  \begin{figure}[H]
+    \centering
+    % Row 1
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/Linear_Regression_prediction_vs_actual.png}
+        \caption{Linear Regression}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/Decision_Tree_prediction_vs_actual.png}
+        \caption{Decision Tree}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/GBT_prediction_vs_actual.png}
+        \caption{GBT}
+    \end{subfigure}
+    
+    % Row 2
+    \vspace{0.5em}
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/Random_Forest_prediction_vs_actual.png}
+        \caption{Random Forest}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/GBT_with_hyperparameter_tuning_prediction_vs_actual.png}
+        \caption{GBT (HPT)}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/Random_Forest_with_hyperparameter_tuning_prediction_vs_actual.png}
+        \caption{Random Forest (HPT)}
+    \end{subfigure}
+    
+    \caption{Prediction vs Actual Temperatures across all models.}
+    \label{fig:pred_vs_actual_panel}
+\end{figure}
+
+As illustrated in Figure \ref{fig:pred_vs_actual_panel}, the fit for GBT is the best among the models with the closest alignment to a 45 degree slope between the predicted temperature and the actual temperature. 
+
+Improvement in the fits for GBT and Random Forest is noticeable at lower temperatures which they learn better with the tuned equivalents which have a higher number of iterations/trees and depth enabling the model to learn complex relationships better.
+
+  \item Residuals
+  \begin{figure}[H]
+    \centering
+    % Row 1
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/Linear_Regression_residuals_vs_predictions.png}
+        \caption{Linear Regression}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/Decision_Tree_residuals_vs_predictions.png}
+        \caption{Decision Tree}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/GBT_residuals_vs_predictions.png}
+        \caption{GBT}
+    \end{subfigure}
+    
+    % Row 2
+    \vspace{0.5em}
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/Random_Forest_residuals_vs_predictions.png}
+        \caption{Random Forest}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/GBT_with_hyperparameter_tuning_residuals_vs_predictions.png}
+        \caption{GBT (HPT)}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.32\textwidth}
+        \includegraphics[width=\textwidth]{plots/Random_Forest_with_hyperparameter_tuning_residuals_vs_predictions.png}
+        \caption{Random Forest (HPT)}
+    \end{subfigure}
+    
+    \caption{Residuals vs Predictions across all models.}
+    \label{fig:residuals_panel}
+\end{figure}
+
+Their residuals of all models are roughly centered around zero. \\There are some patterns in linear regression residual plot suggesting some relationships (likely non-linear) have not been fully captured. \\There is some banding in the residual plot of decision trees suggesting that there may be overfitting due to memorization of banded patterns. \\GBT has a slightly more random scatter around zero. \\There is a wider spread of values in Random Forest but this is accompanied with an upward skew towards higher predicted temperatures. \\ GBT(HPT) is more clustered compared to the non-tuned equivalent and has lower bias and lower variance compared to the other models. \\Random Forest(HPT) has a wider spread just like the non-tuned equivalent but less of the upward skew and fares second best in terms of the residual plot.
+
+  \item Test RMSE/$R^{2}$comparison
+  \begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{plots/model_comparison.png}
+    \label{fig:rmse_r2_comparison}
+   \end{figure}
+The performance of the model results discussed in Table \ref{tab:model_performance} is depicted pictorially in Figure \ref{fig:rmse_r2_comparison}.
+
+  \item Feature importance
+
+  \begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{plots/feature_importance_comparison.png}
+   \end{figure}
+\end{itemize}
+
+Interestingly the three tree based models - decision tree, GBT (tuned) and Random Forest (tuned) have 4 out of the 5 top features in common  with the top 3 being the same throughout indicating that the wind type being normal/variable and the month are key factors impacting the hourly air temperature.
+
+GBT (tuned), the best model, is governed by other factors including the 60-minute/ 5-minute/ calm wind indicators, hour of day, day of month and longitude.  
+
+\subsection{Conclusion}
+
+In conclusion, GBT is the best model in terms of both $R^{2}$ and RMSE. The model has a low-bias and low-variance as suggested by the residuals suggesting that the fit of the model is good overall. 
+
+\section{Future Work}
+If there was more time to improve the performance, the following could be pursued:
+\begin{itemize}
+\item Stacking methods: The tree models explored were all trained individually, stacking the models along with other models like KNN could help explain the relationships between attributes better and offer a better fit.
+\item Feature engineering: Incorporating interaction terms or non-linear terms (splines for instance).
+\item More hyperparameters: Owing to the volume of the data and the time taken to execute training, the exploration of models was limited to just 20 hyperparameters for the 2 tuned models. Using more hyperparameters and incorporating a wider range of values for instance, higher number of iterations in GBT could help it learn better from the errors from previous iterations.
+\item Automated training pipeline: Building an automated pipeline that runs steps one after the other without manual intervention would save time and effort for reruns.
+\end{itemize}
+
+\end{document}
