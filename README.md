@@ -18,3 +18,30 @@ This script was simply run using `spark-submit --jars libs/gcs-connector-hadoop3
 Run plotting.py using `spark-submit --jars libs/gcs-connector-hadoop3-2.2.9-shaded.jar,libs/google-api-client-1.35.2.jar,libs/google-http-client-1.42.3.jar,libs/google-http-client-jackson2-1.42.3.jar,libs/google-oauth-client-1.34.1.jar plotting.py`
 
 Run prediction_plots.py on the same cluster referred to in Step 2.
+
+
+# Folder structure
+
+models/
+|__ linear_regression_latest                    # Linear regression model
+|__ decision_tree_latest                        # Decision tree model
+|__ gbt_latest                                  # GBT model
+|__ rf_latest                                   # RF model
+|__ gbt with hyperparameter tuning_latest       # GBT model trained using hyperparameter tuning
+|__ rf with hyperparameter tuning_latest        # RF model trained using hyperparameter tuning
+src/
+|__ jupyter_notebook/
+    |__ temperature_prediction_clean.ipynb      # Jupyter notebook to execute preliminary processing
+|__ phase_scripts
+    |__ phase1.py                               # Python script to run further preprocessing, imputation and feature engineering
+    |__ phase2.py                               # Python script to run scaling, one-hot encoding, vector assembly
+    |__ phase3.py                               # Python script to train, save and evaluate models
+    |__ get_hyperparams.py                      # Python script to get models from Phase 3 and retrieve the chosen hyperparams
+|__ plotting
+    |__ plotting.py                             # Python script to plot RMSE/R2 along with feature importance
+    |__ prediction_plots.py                     # Python script to plot the predicted vs actual values using a sample of test 
+                                                # data from Phase 2 and the models saved in Phase 3
+README.md
+Report.pdf
+report.tex
+.gitignore

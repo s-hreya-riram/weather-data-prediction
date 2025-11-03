@@ -290,6 +290,7 @@ Their residuals of all models are roughly centered around zero. \\There are some
   \begin{figure}[H]
     \centering
     \includegraphics[width=\textwidth]{plots/model_comparison.png}
+    \caption{Model Comparison on the Test set}
     \label{fig:rmse_r2_comparison}
    \end{figure}
 The performance of the model results discussed in Table \ref{tab:model_performance} is depicted pictorially in Figure \ref{fig:rmse_r2_comparison}.
@@ -299,10 +300,12 @@ The performance of the model results discussed in Table \ref{tab:model_performan
   \begin{figure}[H]
     \centering
     \includegraphics[width=\textwidth]{plots/feature_importance_comparison.png}
+    \caption{Feature Importance Comparison across the tree-based models}
+    \label{fig:feature_importance_comparison}
    \end{figure}
 \end{itemize}
 
-Interestingly the three tree based models - decision tree, GBT (tuned) and Random Forest (tuned) have 4 out of the 5 top features in common  with the top 3 being the same throughout indicating that the wind type being normal/variable and the month are key factors impacting the hourly air temperature.
+Interestingly, the three tree based models - decision tree, GBT (tuned) and Random Forest (tuned) have 4 out of the 5 top features in common  with the top 3 being the same throughout indicating that the wind type being normal/variable and the month are key factors impacting the hourly air temperature.
 
 GBT (tuned), the best model, is governed by other factors including the 60-minute/ 5-minute/ calm wind indicators, hour of day, day of month and longitude.  
 
