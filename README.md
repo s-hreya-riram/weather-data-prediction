@@ -22,6 +22,7 @@ Run prediction_plots.py on the same cluster referred to in Step 2.
 
 # Folder structure
 
+```
 models/
 |__ linear_regression_latest                    # Linear regression model
 |__ decision_tree_latest                        # Decision tree model
@@ -45,3 +46,4 @@ README.md
 Report.pdf
 report.tex
 .gitignore
+```
