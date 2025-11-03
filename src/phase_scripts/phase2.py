@@ -4,7 +4,7 @@ from pyspark.ml.feature import VectorAssembler, StringIndexer, OneHotEncoder, St
 from pyspark.sql.functions import col
 from pyspark.sql.types import DoubleType
 
-spark = SparkSession.builder.appName("Phase2_Encoding_Assembly").getOrCreate()
+spark = SparkSession.builder.appName("Phase2").getOrCreate()
 
 GCS_PHASE1_OUTPUT_PATH = "gs://dsa-5208-weather/processed/phase1_output.parquet"
 GCS_PHASE2_OUTPUT_PATH = "gs://dsa-5208-weather/processed/phase2_output.parquet"
@@ -39,13 +39,15 @@ COLUMNS_NOT_TO_BE_SCALED = [
     "DayOfMonth", 
     "DayOfWeek", 
     "HourOfDay",
-    "WND_Type_Code_oneHotEncoded"
+    "WND_Type_Code_oneHotEncoded",
+    "LATITUDE", 
+    "LONGITUDE"
 ]
 
 NUMERIC_COLS = [
     "WND_Direction_Angle_imputed", "WND_Speed_Rate_imputed", 
     "DEW_Dew_Point_Temperature_imputed", "VIS_Distance_Dimension_imputed",
-    "LATITUDE", "LONGITUDE", "ELEVATION"
+    "ELEVATION"
 ]
 LABEL_COL = ["TMP_Air_Temperature"]
 

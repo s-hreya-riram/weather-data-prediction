@@ -9,7 +9,7 @@ from pyspark.sql.types import DoubleType
 # Phase 1 - imputation and feature engineering, Phase 2 - encoding, scaling and vector assembly, Phase 3 - modeling 
 spark = SparkSession.builder.appName("Phase1").getOrCreate()
 
-# Define GCS paths (UPDATE THESE WITH YOUR ACTUAL BUCKET NAME)
+# Define GCS paths
 GCS_INPUT_PATH = "gs://dsa-5208-weather/processed/final_clean_data.parquet"
 GCS_PHASE1_OUTPUT_PATH = "gs://dsa-5208-weather/processed/phase1_output.parquet"
 
@@ -54,8 +54,7 @@ for column_name, invalid_value in COLUMNS_TO_CHECK:
     MISSING_PERCENTAGES_BY_COLUMN[column_name] = missing_percentage
     print(f"Column '{column_name}': {missing_count:,} missing values ({missing_percentage:.2f}%)")
 
-# Drop rows where the target (TMP) is missing (non-negotiable for training)
-# though already dropped, adding this for sanity check
+# Drop rows where the target (TMP) is missing
 df = df.filter(F.col("TMP_Air_Temperature").isNotNull())
 print(f"Filtered rows where TMP_Air_Temperature was null. Remaining: {df.count():,}")
 
